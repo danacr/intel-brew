@@ -48,8 +48,6 @@ def read_formulae():
         if not re.fullmatch(r"[a-z0-9][a-z0-9+@._-]*", name):
             raise ValueError(f"Expected a canonical Homebrew core formula name: {name}")
         names.append(name)
-    if not names:
-        raise ValueError("Add at least one formula to formulae.txt")
     return list(dict.fromkeys(names))
 
 
@@ -136,6 +134,7 @@ def make_plan(roots, *, for_build=False):
             "post_install": info.get("post_install_defined", False),
             "pinned": info["pinned"],
             "installed": [keg["version"] for keg in info["installed"]],
+            "requested": any(keg.get("installed_on_request", False) for keg in info["installed"]),
         }
         visiting.remove(name)
         return entries[name]
@@ -288,6 +287,8 @@ def build(plan, base, release, assets):
 
 
 def install(roots, plan, base):
+    if not roots:
+        return 0
     published = None
     if any(not item["official"] for item in plan.values()):
         published = latest_manifest(base)
@@ -345,7 +346,8 @@ def install(roots, plan, base):
         for name, item in plan.items():
             if name not in needed or item["version"] in item["installed"]:
                 continue
-            flags = [] if name in roots or item["installed"] else ["--as-dependency"]
+            requested = item["requested"] if item["installed"] else name in roots
+            flags = [] if requested else ["--as-dependency"]
             brew("install", "--formula", "--force-bottle", "--ignore-dependencies", "--no-ask",
                  *flags, str(paths.get(name, name)))
     return int(any(name in errors for name in roots))
@@ -368,6 +370,9 @@ def main():
         roots = (args.formulae or configured) if args.mode == "install" else configured
         if not set(roots) <= set(configured):
             raise ValueError("Each requested formula must appear in formulae.txt")
+        if not roots:
+            print("No formulae to process.")
+            return 0
         base = release_base(args.repository)
         check_platform()
         brew("update")

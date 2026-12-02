@@ -2,6 +2,9 @@ name: Build Intel Homebrew bottles
 
 on:
   workflow_dispatch:
+  push:
+    paths:
+      - formulae.txt
   schedule:
     - cron: '23 4 * * *'
 
