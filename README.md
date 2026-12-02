@@ -6,6 +6,10 @@ Mirror an Intel Mac’s installed Homebrew core formulae to GitHub and upgrade t
 
 Apple has discontinued support for the x86_64 (Intel) architecture. GitHub will no longer support this architecture on macOS after the macOS 15 runner image is retired in Fall 2027. You should begin migrating your workloads to arm64-based (Apple Silicon) runners as soon as possible to prepare for this eventual deprecation.
 
+### Long-term build plan
+
+When GitHub retires its hosted Intel runner, Intel Brew plans to move bottle builds to a dedicated Intel Mac running macOS Tahoe. The project will maintain an Intel-compatible Homebrew version and the formulae it builds, and will continue publishing bottles to GitHub Releases for `ibrew upgrade`.
+
 ## Quick start
 
 Use Intel macOS 26 Tahoe with Homebrew installed at `/usr/local`. Sign in to GitHub with `gh auth login` or use your existing GitHub HTTPS credential helper. For the default checkout location, add this alias to `~/.zshrc` and open a new terminal.
