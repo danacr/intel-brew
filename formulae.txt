@@ -1,8 +1,1 @@
-# Requested MacPorts packages with maintained Homebrew core counterparts.
-
-docker
-gh
-go
-iperf3
-oci-cli
-speedtest-cli
+# Automatically mirrored from installed Homebrew core formulae.
