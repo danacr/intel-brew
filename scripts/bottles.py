@@ -286,11 +286,11 @@ def build(plan, base, release, assets):
     (assets / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
 
 
-def install(roots, plan, base):
+def install(roots, plan, base, *, allow_custom=True):
     if not roots:
         return 0
     published = None
-    if any(not item["official"] for item in plan.values()):
+    if allow_custom and any(not item["official"] for item in plan.values()):
         published = latest_manifest(base)
     targets = {}
     errors = {}
@@ -300,14 +300,16 @@ def install(roots, plan, base):
             reason = "disabled by Homebrew"
         if item["pinned"] and item["version"] not in item["installed"]:
             reason = "pinned at a different version"
-        if not item["installed"] and not item["official"] and not published:
-            reason = reason or "no bottle release yet"
         if reason:
             errors[name] = reason
         elif item["version"] in item["installed"] or item["official"]:
             targets[name] = None
+        elif not allow_custom:
+            errors[name] = "no official bottle and GitHub builds are paused"
+        elif not published:
+            errors[name] = "no bottle release yet"
         else:
-            bottle = published["entries"].get(name, {}) if published else {}
+            bottle = published["entries"].get(name, {})
             stem = f"{name}--{item['version']}"
             expected_files = {f"{stem}.{tag}.bottle.tar.gz" for tag in (TAG, "all")}
             if (bottle.get("kind") != "custom" or bottle.get("id") != item["id"]

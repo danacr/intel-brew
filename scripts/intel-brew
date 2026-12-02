@@ -82,21 +82,21 @@ def github_api(repo, token, path="", *, method="GET", payload=None):
 
 def sync_inventory(api, installed):
     repository = api()
-    if repository["visibility"] != "public":
-        raise ValueError("The bottle workflow requires a public GitHub repository.")
     current = api("/contents/formulae.txt")
     expected = INVENTORY_HEADER + "".join(f"{name}\n" for name in sorted(installed))
     if base64.b64decode(current["content"]).decode() == expected:
         print("GitHub inventory is current.")
-        return False, repository["default_branch"]
+        return False, repository
     api("/contents/formulae.txt", method="PUT", payload={
         "message": "Sync installed Homebrew formulae",
         "content": base64.b64encode(expected.encode()).decode(),
         "sha": current["sha"],
         "branch": repository["default_branch"],
     })
-    print(f"Synced {len(installed)} formulae to GitHub. The inventory change triggers a build.")
-    return True, repository["default_branch"]
+    print(f"Synced {len(installed)} formulae to GitHub.")
+    if repository["visibility"] == "public" and installed:
+        print("The inventory change triggers a build.")
+    return True, repository
 
 
 def queue_build(api, branch):
@@ -140,8 +140,12 @@ def main():
         def api(path="", **kwargs):
             return github_api(repo, token, path, **kwargs)
 
-        changed, branch = sync_inventory(api, installed)
-        if command == "update" and installed and not changed:
+        changed, repository = sync_inventory(api, installed)
+        branch = repository["default_branch"]
+        public = repository["visibility"] == "public"
+        if command in ("update", "upgrade") and not public:
+            print("The repository is private. Hosted builds are paused.", file=sys.stderr)
+        if command == "update" and public and installed and not changed:
             queue_build(api, branch)
         if command != "upgrade":
             return 0
@@ -157,8 +161,8 @@ def main():
         if not roots:
             print("No unpinned Homebrew core upgrades are available.")
             return 0
-        result = bottles.install(roots, bottles.make_plan(roots), base)
-        if result and not changed:
+        result = bottles.install(roots, bottles.make_plan(roots), base, allow_custom=public)
+        if result and public and not changed:
             queue_build(api, branch)
         return result
     except (OSError, ValueError, subprocess.CalledProcessError) as exc:

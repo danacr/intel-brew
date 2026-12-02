@@ -4,7 +4,7 @@ Build missing Homebrew bottles on GitHub Actions for Intel Macs running macOS 26
 
 ## Run on GitHub
 
-The project uses [danacr/intel-brew](https://github.com/danacr/intel-brew). Changes to `formulae.txt` queue a build automatically. The workflow also runs daily at 04:23 UTC and can be launched from the Actions tab. The repository, workflow logs, package list, bottles, and source archives are public.
+The project uses [danacr/intel-brew](https://github.com/danacr/intel-brew). While the repository is public, changes to `formulae.txt` queue a build automatically. The workflow also runs daily at 04:23 UTC and can be launched from the Actions tab. Public visibility exposes the package list, workflow logs, bottles, and source archives.
 
 The workflow is gated on public repository visibility and uses the standard `macos-26-intel` runner. It publishes GitHub Releases without provisioning any infrastructure or using GitHub Actions artifact storage. GitHub provides free standard runner minutes for public repositories and documents a 2 GiB limit per release asset. [Actions billing](https://docs.github.com/en/billing/concepts/product-billing/github-actions) · [macOS runner labels](https://github.blog/changelog/2026-02-26-macos-26-is-now-generally-available-for-github-hosted-runners/) · [GitHub Releases limits](https://docs.github.com/en/repositories/releasing-projects-on-github/about-releases)
 
@@ -32,6 +32,8 @@ Open a new terminal and use these commands:
 The first sync replaces the original migration list with your installed stable Homebrew core formulae, including dependencies. Subsequent syncs add or remove entries to match what Homebrew has installed. Plain `brew` still works as usual, and the next `ib update`, `ib upgrade`, or `ib sync` picks up those changes. Casks, third-party taps, and HEAD-only installs are outside the bottle workflow. [Homebrew inventory documentation](https://docs.brew.sh/Homebrew-Inventory-and-SBOM)
 
 Run `ib upgrade` again after GitHub publishes any pending bottles. Upgrades use official bottles where available and checksum-verified GitHub bottles where needed. The legacy `python3 scripts/bottles.py install danacr/intel-brew FORMULA` command can still bootstrap a formula from the migration list once its bottle is ready.
+
+With a private repository, inventory sync and official-bottle upgrades continue. Packages that require a custom bottle stay pending while hosted builds are paused.
 
 ## Package choices
 
