@@ -232,7 +232,7 @@ def make_bottle(name, item, assets):
         return {"file": bottle.name, "sha256": digest, "source": asset_name(source.name)}
 
 
-def build(plan, base, release, assets):
+def build(roots, plan, base, release, assets):
     previous = latest_manifest(base)
     if previous and previous.get("build_environment") == BUILD_ENVIRONMENT:
         previous_entries = previous["entries"]
@@ -242,7 +242,7 @@ def build(plan, base, release, assets):
             for name, item in plan.items()
         ):
             print("The latest release already covers this dependency graph.")
-            return
+            return 0
 
     if any(not item["official"] and not item["disabled"] for item in plan.values()):
         # brew bottle requires the core tap on disk, even when installs use the API.
@@ -291,6 +291,11 @@ def build(plan, base, release, assets):
         "entries": entries,
     }
     (assets / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
+    missing = [name for name in roots if entries[name]["kind"] == "unavailable"]
+    if missing:
+        print("Missing bottles for requested formulae: " + ", ".join(missing), file=sys.stderr)
+        return 1
+    return 0
 
 
 def install(roots, plan, base, *, allow_custom=True):
@@ -392,8 +397,7 @@ def main():
         plan = make_plan(roots, for_build=args.mode == "build")
         if args.mode == "install":
             return install(roots, plan, base)
-        build(plan, base, args.release, args.assets.resolve())
-        return 0
+        return build(roots, plan, base, args.release, args.assets.resolve())
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         print(f"intel-brew: {error}", file=sys.stderr)
         return 1

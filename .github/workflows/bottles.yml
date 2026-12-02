@@ -45,6 +45,7 @@ jobs:
           HOMEBREW_FORBID_CASKS: '1'
         run: /usr/bin/python3 scripts/bottles.py build "$GITHUB_REPOSITORY" "$RELEASE_TAG" release-assets
       - name: Publish completed assets
+        if: ${{ !cancelled() }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

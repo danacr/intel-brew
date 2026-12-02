@@ -10,7 +10,7 @@ The [bottle workflow](../.github/workflows/bottles.yml) uses the standard `macos
 
 - A push that changes [`formulae.txt`](../formulae.txt) triggers the workflow. The schedule also runs daily at 04:23 UTC.
 - For a manual run, open [Actions](https://github.com/danacr/intel-brew/actions/workflows/bottles.yml), choose **Run workflow**, and select the default branch. The workflow serializes bottle builds.
-- Check the **Build missing bottles** step for the first failing recipe or dependency. A run may publish an incomplete set while individual formulae remain pending.
+- Check the **Build missing bottles** step for the first failing recipe or dependency. The workflow fails if any requested formula is unavailable. It still publishes completed bottles from a partial build.
 - Check the **Publish completed assets** step and the [latest release](https://github.com/danacr/intel-brew/releases/latest) to confirm publication. The workflow uploads to a draft before promoting the completed release. A covered dependency graph can produce a successful run without a new release.
 
 The job sets the runner image’s `/usr/local` contents aside and starts with a fresh Homebrew checkout at the same Intel prefix. It verifies that the starting inventory and tap list are empty, and uses a job-specific cache and configuration. The job uses macOS and the runner’s Xcode tools to build the requested formulae and their dependencies. [GitHub-hosted runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)
