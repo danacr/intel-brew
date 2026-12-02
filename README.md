@@ -14,7 +14,7 @@ alias ibrew="$HOME/Dev/intel-brew/scripts/intel-brew"
 ibrew upgrade
 ```
 
-`ibrew upgrade` refreshes Homebrew metadata and installs available bottles for outdated, unpinned formulae. Use `ibrew install colima` for a local first install and `ibrew remove colima` to uninstall it. Each command syncs the installed inventory and requests a GitHub build when needed. A formula with a missing bottle waits for publication.
+`ibrew upgrade` refreshes Homebrew metadata and installs available bottles for outdated, unpinned formulae. Use `ibrew update` to check build status and refresh metadata without installing upgrades. Use `ibrew install colima` for a local first install and `ibrew remove colima` to uninstall it. A formula with a missing bottle waits for publication.
 
 ## Documentation
 

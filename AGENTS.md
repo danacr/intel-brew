@@ -5,7 +5,7 @@ Intel Brew mirrors stable Homebrew core formulae from an Intel macOS 26 Tahoe Ma
 ## Project constraints
 
 - Keep `scripts/intel-brew` as the shell alias entry point and `scripts/bottles.py` as the shared installer and builder.
-- Expose `ibrew upgrade`, `ibrew install`, and `ibrew remove`. Handle metadata refresh, inventory sync, and build requests within these commands.
+- Expose `ibrew update`, `ibrew upgrade`, `ibrew install`, and `ibrew remove`. Handle metadata refresh, inventory sync, and build requests within these commands.
 - Keep `ibrew upgrade` bottle-only. First installs use ordinary local Homebrew installation.
 - Treat [`formulae.txt`](formulae.txt) as a generated inventory after migration. Preserve sync for additions, removals, and an empty inventory.
 - Keep hosted builds on the standard `macos-26-intel` runner behind the public-repository and default-branch checks. Use GitHub Releases for publishing. A private repository can sync inventory and use official bottles without dispatching builds.

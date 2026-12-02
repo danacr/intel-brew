@@ -18,6 +18,7 @@ The command defaults to `danacr/intel-brew`. Set `INTEL_BREW_REPO=OWNER/REPO` to
 
 | Command | What happens |
 | --- | --- |
+| `ibrew update` | Checks GitHub first. If a bottle build is queued or running, prints `GitHub is building, no new updates available yet` and exits. Otherwise refreshes metadata, syncs inventory, and requests a build for outdated, unpinned formulae when the repository is public. |
 | `ibrew upgrade` | Refreshes metadata, syncs inventory, upgrades from bottles, and requests a build for pending upgrades. Run `ibrew upgrade colima` to target one installed formula. |
 | `ibrew install colima` | Runs a local first install and automatically syncs after it succeeds. A first install can build from source. |
 | `ibrew remove colima` | Uninstalls locally and automatically syncs after it succeeds. Dependencies still present on the Mac stay in the inventory. |

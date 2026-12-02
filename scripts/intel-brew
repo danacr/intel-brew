@@ -15,6 +15,7 @@ import bottles
 
 DEFAULT_REPO = "danacr/intel-brew"
 INVENTORY_HEADER = "# Automatically mirrored from installed Homebrew core formulae.\n"
+WORKFLOW = "/actions/workflows/bottles.yml"
 
 
 def inventory():
@@ -80,13 +81,12 @@ def github_api(repo, token, path="", *, method="GET", payload=None):
         raise ValueError(f"GitHub {method} {path or repo}: {exc.code} {message}") from exc
 
 
-def sync_inventory(api, installed):
-    repository = api()
+def sync_inventory(api, installed, repository):
     current = api("/contents/formulae.txt")
     expected = INVENTORY_HEADER + "".join(f"{name}\n" for name in sorted(installed))
     if base64.b64decode(current["content"]).decode() == expected:
         print("GitHub inventory is current.")
-        return False, repository
+        return False
     api("/contents/formulae.txt", method="PUT", payload={
         "message": "Sync installed Homebrew formulae",
         "content": base64.b64encode(expected.encode()).decode(),
@@ -96,39 +96,55 @@ def sync_inventory(api, installed):
     print(f"Synced {len(installed)} formulae to GitHub.")
     if repository["visibility"] == "public" and installed:
         print("The inventory change triggers a build.")
-    return True, repository
+    return True
+
+
+def build_is_active(api, branch):
+    runs = api(f"{WORKFLOW}/runs?per_page=10")["workflow_runs"]
+    return any(run["head_branch"] == branch and run["status"] != "completed" for run in runs)
 
 
 def queue_build(api, branch):
-    workflow = "/actions/workflows/bottles.yml"
-    runs = api(f"{workflow}/runs?per_page=10")["workflow_runs"]
-    if any(run["head_branch"] == branch and run["status"] != "completed" for run in runs):
+    if build_is_active(api, branch):
         print("A bottle build is already queued or running.")
         return
-    api(f"{workflow}/dispatches", method="POST", payload={"ref": branch})
+    api(f"{WORKFLOW}/dispatches", method="POST", payload={"ref": branch})
     print("Queued a GitHub bottle build.")
 
 
 def main():
     parser = argparse.ArgumentParser(prog="ibrew", description=__doc__)
-    parser.add_argument("command", choices=("upgrade", "install", "remove"))
+    parser.add_argument("command", choices=("update", "upgrade", "install", "remove"))
     parser.add_argument("args", nargs=argparse.REMAINDER, metavar="formula")
     options = parser.parse_args()
     command, args = options.command, options.args
     if args in (["-h"], ["--help"]):
         parser.print_help()
         return 0
-    if command != "upgrade" and not args:
+    if command == "update" and args:
+        parser.error("update takes no formula names")
+    if command in ("install", "remove") and not args:
         parser.error(f"{command} requires a formula name")
     repo = os.environ.get("INTEL_BREW_REPO", DEFAULT_REPO)
 
     try:
         base = bottles.release_base(repo)
+        token = github_token()
+
+        def api(path="", **kwargs):
+            return github_api(repo, token, path, **kwargs)
+
+        repository = None
+        if command == "update":
+            repository = api()
+            if repository["visibility"] == "public" and build_is_active(api, repository["default_branch"]):
+                print("GitHub is building, no new updates available yet")
+                return 0
+
         if not shutil.which("brew"):
             raise ValueError("Homebrew is unavailable on PATH. Install it in /usr/local and add its bin directory.")
         bottles.check_platform()
-        token = github_token()
-        if command == "upgrade":
+        if command in ("update", "upgrade"):
             bottles.brew("update")
         else:
             local_env = {**os.environ, "HOMEBREW_NO_INSTALL_UPGRADE": "1",
@@ -138,11 +154,10 @@ def main():
 
         installed = inventory()
 
-        def api(path="", **kwargs):
-            return github_api(repo, token, path, **kwargs)
-
-        changed, repository = sync_inventory(api, installed)
-        if command != "upgrade":
+        if repository is None:
+            repository = api()
+        changed = sync_inventory(api, installed, repository)
+        if command in ("install", "remove"):
             return 0
 
         branch = repository["default_branch"]
@@ -160,6 +175,10 @@ def main():
         ]
         if not roots:
             print("No unpinned Homebrew core upgrades are available.")
+            return 0
+        if command == "update":
+            if public and not changed:
+                queue_build(api, branch)
             return 0
         result = bottles.install(roots, bottles.make_plan(roots), base, allow_custom=public)
         if result and public and not changed:
