@@ -2,6 +2,10 @@
 
 Mirror an Intel Mac’s installed Homebrew core formulae to GitHub and upgrade them from prebuilt bottles. The Mac uses compatible official Homebrew bottles and fetches custom bottles built by GitHub Actions when they match the current formula and dependencies.
 
+## [Notice of macOS x86_64 (Intel) architecture deprecation](https://blog.github.com/changelog/2025-09-19-github-actions-macos-13-runner-image-is-closing-down/#notice-of-macos-x86_64-intel-architecture-deprecation)
+
+Apple has discontinued support for the x86_64 (Intel) architecture. GitHub will no longer support this architecture on macOS after the macOS 15 runner image is retired in Fall 2027. You should begin migrating your workloads to arm64-based (Apple Silicon) runners as soon as possible to prepare for this eventual deprecation.
+
 ## Quick start
 
 Use Intel macOS 26 Tahoe with Homebrew installed at `/usr/local`. Sign in to GitHub with `gh auth login` or use your existing GitHub HTTPS credential helper. For the default checkout location, add this alias to `~/.zshrc` and open a new terminal.
