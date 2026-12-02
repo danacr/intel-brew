@@ -60,6 +60,15 @@ def check_platform():
         raise ValueError(f"This project requires the default Homebrew Cellar at {CELLAR}")
 
 
+def prepare_runner():
+    # The hosted image includes Azure CLI. A Homebrew update can migrate its
+    # preinstalled formula to a cask and fetch dependencies unrelated to the build.
+    for kind in ("formula", "cask"):
+        installed = brew("list", f"--{kind}", capture=True).splitlines()
+        if "azure-cli" in installed:
+            brew("uninstall", f"--{kind}", "--force", "--ignore-dependencies", "azure-cli")
+
+
 def official_bottle(info):
     files = info.get("bottle", {}).get("stable", {}).get("files", {})
     for tag in (TAG, "all"):
@@ -377,13 +386,15 @@ def main():
             return 0
         base = release_base(args.repository)
         check_platform()
+        if args.mode == "build":
+            if (os.environ.get("GITHUB_ACTIONS") != "true" or os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted"
+                    or not re.fullmatch(r"bottles-[0-9]+-[0-9]+", args.release)):
+                raise ValueError("Build mode requires the standard GitHub-hosted macOS workflow")
+            prepare_runner()
         brew("update")
         plan = make_plan(roots, for_build=args.mode == "build")
         if args.mode == "install":
             return install(roots, plan, base)
-        if (os.environ.get("GITHUB_ACTIONS") != "true" or os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted"
-                or not re.fullmatch(r"bottles-[0-9]+-[0-9]+", args.release)):
-            raise ValueError("Build mode requires the standard GitHub-hosted macOS workflow")
         build(plan, base, args.release, args.assets.resolve())
         return 0
     except (OSError, ValueError, subprocess.CalledProcessError) as error:

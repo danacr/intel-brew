@@ -23,4 +23,5 @@ The runner accepts official `tahoe` and `all` bottles that fit the Intel Cellar.
 | A formula is waiting for a dependency | Search the build log for the first error in the dependency chain. Other formulae can still publish. |
 | An upgrade reports no matching GitHub bottle | Check the latest release manifest for the formula. A new Homebrew revision, recipe, or runtime dependency can make a previous bottle stale. |
 | Publication fails with `gh: command not found` | Check **Preserve the runner’s GitHub CLI**. The workflow copies the preinstalled executable to `RUNNER_TEMP` because building the `gh` formula can remove the original. |
+| Homebrew tries to fetch the Azure CLI cask | Check the run’s commit. The workflow removes the runner’s preinstalled Azure CLI before `brew update` can migrate it from a formula to a cask. The runner may still list its preconfigured `azure/bicep` tap. |
 | A download fails checksum verification | Check the run and matching release assets before retrying. The installer aborts before invoking Homebrew for the pending install plan. |
