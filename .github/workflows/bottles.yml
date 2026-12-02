@@ -27,8 +27,13 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
+      - name: Preserve the runner's GitHub CLI
+        run: |
+          set -euo pipefail
+          cp -L "$(command -v gh)" "$RUNNER_TEMP/intel-brew-gh"
+          "$RUNNER_TEMP/intel-brew-gh" --version
       - name: Build missing bottles
-        run: python3 scripts/bottles.py build "$GITHUB_REPOSITORY" "$RELEASE_TAG" release-assets
+        run: /usr/bin/python3 scripts/bottles.py build "$GITHUB_REPOSITORY" "$RELEASE_TAG" release-assets
       - name: Publish completed assets
         env:
           GH_TOKEN: ${{ github.token }}
@@ -37,8 +42,8 @@ jobs:
           if [[ ! -f release-assets/manifest.json ]]; then
             exit 0
           fi
-          gh release create "$RELEASE_TAG" release-assets/* \
+          "$RUNNER_TEMP/intel-brew-gh" release create "$RELEASE_TAG" release-assets/* \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft \
             --title "Intel macOS Tahoe bottles" \
             --notes "Homebrew bottles for Intel macOS Tahoe. Matching source archives and recipes are included for custom bottles."
-          gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest
+          "$RUNNER_TEMP/intel-brew-gh" release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest

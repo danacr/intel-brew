@@ -62,24 +62,42 @@ def check_platform():
         raise ValueError(f"This project requires the default Homebrew Cellar at {CELLAR}")
 
 
-def make_plan(roots):
+def official_bottle(info):
+    files = info.get("bottle", {}).get("stable", {}).get("files", {})
+    for tag in (TAG, "all"):
+        candidate = files.get(tag)
+        if candidate and candidate["cellar"] in (CELLAR, ":any", ":any_skip_relocation"):
+            return candidate["sha256"]
+    return None
+
+
+def make_plan(roots, *, for_build=False):
     direct = {}
+    build_deps = {}
+    formulae = {}
 
-    def visit(name):
-        if name in direct:
-            return
-        lines = brew("deps", "--formula", "--direct", "--full-name", name, capture=True)
-        direct[name] = [
-            dep.removeprefix("homebrew/core/")
-            for dep in lines.splitlines() if dep.strip()
-        ]
-        for dep in direct[name]:
-            visit(dep)
+    def dependencies(name, *flags):
+        lines = brew("deps", "--formula", "--direct", "--full-name", *flags, name, capture=True)
+        return [dep.removeprefix("homebrew/core/") for dep in lines.splitlines() if dep.strip()]
 
-    for name in roots:
-        visit(name)
-    info = json.loads(brew("info", "--formula", "--json=v2", *direct, capture=True))
-    formulae = {f["name"]: f for f in info["formulae"] if f["tap"] == "homebrew/core"}
+    pending = dict.fromkeys(roots)
+    while pending:
+        names = list(pending)
+        pending.clear()
+        info = json.loads(brew("info", "--formula", "--json=v2", *names, capture=True))
+        formulae.update((f["name"], f) for f in info["formulae"] if f["tap"] == "homebrew/core")
+        for name in names:
+            if name not in formulae:
+                raise ValueError(f"{name} must be a canonical Homebrew core formula")
+            direct[name] = dependencies(name)
+            if for_build and not official_bottle(formulae[name]) and not formulae[name]["disabled"]:
+                build_deps[name] = dependencies(name, "--include-build")
+                for dep in build_deps[name]:
+                    if dep not in names and dep not in direct:
+                        pending[dep] = None
+            for dep in direct[name]:
+                if dep not in names and dep not in direct:
+                    pending[dep] = None
     entries = {}
     visiting = set()
 
@@ -88,17 +106,9 @@ def make_plan(roots):
             return entries[name]
         if name in visiting:
             raise ValueError(f"Dependency cycle involving {name}")
-        if name not in formulae:
-            raise ValueError(f"{name} must be a canonical Homebrew core formula")
         visiting.add(name)
         info = formulae[name]
-        files = info.get("bottle", {}).get("stable", {}).get("files", {})
-        official = None
-        for tag in (TAG, "all"):
-            candidate = files.get(tag)
-            if candidate and candidate["cellar"] in (CELLAR, ":any", ":any_skip_relocation"):
-                official = candidate["sha256"]
-                break
+        official = official_bottle(info)
 
         dependencies = {dep: entry(dep)["id"] for dep in direct[name]}
         # Include recipe and runtime dependency identities so an old custom
@@ -120,15 +130,17 @@ def make_plan(roots):
             "id": hashlib.sha256(encoded).hexdigest(),
             "version": version,
             "deps": direct[name],
+            "build_deps": build_deps.get(name, direct[name]),
             "official": official,
             "disabled": info["disabled"],
+            "post_install": info.get("post_install_defined", False),
             "pinned": info["pinned"],
             "installed": [keg["version"] for keg in info["installed"]],
         }
         visiting.remove(name)
         return entries[name]
 
-    for name in roots:
+    for name in direct:
         entry(name)
     return entries
 
@@ -173,6 +185,15 @@ def sha256(path):
     return digest.hexdigest()
 
 
+def asset_name(filename):
+    # GitHub can rewrite @ and other characters in formula versions.
+    safe = re.sub(r"[^A-Za-z0-9._-]", ".", filename)
+    if safe == filename:
+        return filename
+    token = hashlib.sha256(filename.encode()).hexdigest()[:12]
+    return f"{token}-{safe}"
+
+
 def make_bottle(name, item, assets):
     with tempfile.TemporaryDirectory(prefix="intel-brew-build-") as directory:
         work = Path(directory)
@@ -182,7 +203,7 @@ def make_bottle(name, item, assets):
 
         if any((Path(CELLAR) / name).glob("*/INSTALL_RECEIPT.json")):
             brew("uninstall", "--formula", "--ignore-dependencies", name)
-        brew("install", "--formula", "--build-bottle", "--no-ask", name)
+        brew("install", "--formula", "--build-bottle", "--ignore-dependencies", "--no-ask", name)
         recipe = Path(CELLAR) / name / item["version"] / ".brew" / f"{name}.rb"
         brew("bottle", "--no-rebuild", name, cwd=work)
         bottles = list(work.glob("*.bottle.tar.gz"))
@@ -192,6 +213,8 @@ def make_bottle(name, item, assets):
         expected = f"{name}--{item['version']}."
         if bottle.name not in (f"{expected}{TAG}.bottle.tar.gz", f"{expected}all.bottle.tar.gz"):
             raise ValueError(f"Unexpected bottle filename: {bottle.name}")
+        if item["post_install"]:
+            brew("postinstall", name)
 
         source = work / f"{name}--{item['version']}.sources.tar.gz"
         with tarfile.open(source, "w:gz") as archive:
@@ -204,9 +227,9 @@ def make_bottle(name, item, assets):
             if path.stat().st_size >= 2 * 1024**3:
                 raise ValueError(f"{path.name} exceeds the GitHub Release asset size limit")
         digest = sha256(bottle)
-        shutil.move(bottle, assets / bottle.name)
-        shutil.move(source, assets / source.name)
-        return {"file": bottle.name, "sha256": digest, "source": source.name}
+        shutil.move(bottle, assets / asset_name(bottle.name))
+        shutil.move(source, assets / asset_name(source.name))
+        return {"file": bottle.name, "sha256": digest, "source": asset_name(source.name)}
 
 
 def build(plan, base, release, assets):
@@ -227,23 +250,36 @@ def build(plan, base, release, assets):
 
     assets.mkdir()
     entries = {}
-    for name, item in plan.items():
+    visiting = set()
+
+    def build_entry(name):
+        if name in entries:
+            return entries[name]["kind"] != "unavailable"
+        if name in visiting:
+            print(f"{name}: cycle in build dependencies", file=sys.stderr)
+            return False
+        visiting.add(name)
+        item = plan[name]
         result = {"id": item["id"], "kind": "unavailable"}
-        entries[name] = result
         if item["disabled"]:
             print(f"{name}: disabled by Homebrew", file=sys.stderr)
-            continue
-        if any(entries[dep]["kind"] == "unavailable" for dep in item["deps"]):
+        elif not all(build_entry(dep) for dep in item["build_deps"]):
             print(f"{name}: waiting for a dependency", file=sys.stderr)
-            continue
-        try:
-            if item["official"]:
-                brew("install", "--formula", "--force-bottle", "--ignore-dependencies", "--no-ask", name)
-                result["kind"] = "official"
-            else:
-                result.update(make_bottle(name, item, assets), kind="custom")
-        except (OSError, ValueError, subprocess.CalledProcessError) as error:
-            print(f"{name}: {error}", file=sys.stderr)
+        else:
+            try:
+                if item["official"]:
+                    brew("install", "--formula", "--force-bottle", "--ignore-dependencies", "--no-ask", name)
+                    result["kind"] = "official"
+                else:
+                    result.update(make_bottle(name, item, assets), kind="custom")
+            except (OSError, ValueError, subprocess.CalledProcessError) as error:
+                print(f"{name}: {error}", file=sys.stderr)
+        visiting.remove(name)
+        entries[name] = result
+        return result["kind"] != "unavailable"
+
+    for name in plan:
+        build_entry(name)
     if not any(item["kind"] != "unavailable" for item in entries.values()):
         raise ValueError("No formula could be bottled or installed from Homebrew")
 
@@ -301,7 +337,7 @@ def install(roots, plan, base):
                 continue
             bottle = targets[name]
             path = Path(directory) / bottle["file"]
-            download(f"{base}/download/{published['release']}/{path.name}", path)
+            download(f"{base}/download/{published['release']}/{asset_name(path.name)}", path)
             if sha256(path) != bottle["sha256"]:
                 raise ValueError(f"Checksum mismatch for {path.name}")
             paths[name] = path
@@ -335,7 +371,7 @@ def main():
         base = release_base(args.repository)
         check_platform()
         brew("update")
-        plan = make_plan(roots)
+        plan = make_plan(roots, for_build=args.mode == "build")
         if args.mode == "install":
             return install(roots, plan, base)
         if (os.environ.get("GITHUB_ACTIONS") != "true" or os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted"
