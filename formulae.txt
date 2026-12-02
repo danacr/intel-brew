@@ -1,0 +1,18 @@
+# Requested MacPorts packages with maintained Homebrew core counterparts.
+arm-none-eabi-gcc
+cmake
+colima
+dfu-util
+docker
+docker-compose
+gh
+go
+iperf3
+lua
+ninja
+oci-cli
+pkgconf
+poetry
+python@3.14 # Runtime for the Azure CLI cask.
+speedtest-cli
+wakeonlan
