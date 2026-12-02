@@ -13,6 +13,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 import urllib.error
 import urllib.request
 
@@ -90,7 +91,7 @@ def make_plan(roots, *, for_build=False):
                 raise ValueError(f"{name} must be a canonical Homebrew core formula")
             direct[name] = dependencies(name)
             if for_build and not official_bottle(formulae[name]) and not formulae[name]["disabled"]:
-                build_deps[name] = dependencies(name, "--include-build")
+                build_deps[name] = dependencies(name, "--include-build", "--include-implicit")
                 for dep in build_deps[name]:
                     if dep not in names and dep not in direct:
                         pending[dep] = None
@@ -194,6 +195,18 @@ def asset_name(filename):
     return f"{token}-{safe}"
 
 
+def prepare_bottling():
+    command = ("install-bundler-gems", "--add-groups=bottle")
+    for delay in (5, 15):
+        try:
+            brew(*command)
+            return
+        except subprocess.CalledProcessError:
+            print(f"Homebrew bottle tooling setup failed. Retrying in {delay} seconds.", file=sys.stderr)
+            time.sleep(delay)
+    brew(*command)
+
+
 def make_bottle(name, item, assets):
     with tempfile.TemporaryDirectory(prefix="intel-brew-build-") as directory:
         work = Path(directory)
@@ -203,7 +216,9 @@ def make_bottle(name, item, assets):
 
         if any((Path(CELLAR) / name).glob("*/INSTALL_RECEIPT.json")):
             brew("uninstall", "--formula", "--ignore-dependencies", name)
-        brew("install", "--formula", "--build-bottle", "--ignore-dependencies", "--no-ask", name)
+        # Homebrew needs the dependency list to populate the build environment,
+        # even when this workflow already installed every prerequisite.
+        brew("install", "--formula", "--build-bottle", "--no-ask", name)
         recipe = Path(CELLAR) / name / item["version"] / ".brew" / f"{name}.rb"
         brew("bottle", "--no-rebuild", name, cwd=work)
         bottles = list(work.glob("*.bottle.tar.gz"))
@@ -245,6 +260,7 @@ def build(roots, plan, base, release, assets):
             return 0
 
     if any(not item["official"] and not item["disabled"] for item in plan.values()):
+        prepare_bottling()
         # brew bottle requires the core tap on disk, even when installs use the API.
         brew("tap", "--force", "homebrew/core")
 

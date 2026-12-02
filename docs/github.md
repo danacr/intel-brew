@@ -17,6 +17,8 @@ The job sets the runner image’s `/usr/local` contents aside and starts with a 
 
 The runner accepts official `tahoe` and `all` bottles that fit the Intel Cellar. It builds missing formulae with their build dependencies and publishes custom bottles, matching source archives, and `manifest.json`. A release tag has the form `bottles-<run-id>-<attempt>`.
 
+Before compiling, the runner installs Homebrew’s bottle tooling and retries transient setup failures. It installs declared build and download dependencies first, then lets Homebrew put those tools on the build path.
+
 ## Troubleshooting
 
 | Symptom | What to check |
