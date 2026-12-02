@@ -28,6 +28,8 @@ jobs:
       RELEASE_TAG: bottles-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        env:
+          PATH: /usr/bin:/bin:/usr/sbin:/sbin
         with:
           persist-credentials: false
       - name: Preserve the runner's GitHub CLI
@@ -35,7 +37,12 @@ jobs:
           set -euo pipefail
           cp -L "$(command -v gh)" "$RUNNER_TEMP/intel-brew-gh"
           "$RUNNER_TEMP/intel-brew-gh" --version
+      - name: Prepare clean Intel Homebrew
+        run: /bin/bash scripts/prepare-runner.sh
       - name: Build missing bottles
+        env:
+          PATH: /usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
+          HOMEBREW_FORBID_CASKS: '1'
         run: /usr/bin/python3 scripts/bottles.py build "$GITHUB_REPOSITORY" "$RELEASE_TAG" release-assets
       - name: Publish completed assets
         env:

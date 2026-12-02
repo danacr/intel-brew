@@ -13,6 +13,8 @@ The [bottle workflow](../.github/workflows/bottles.yml) uses the standard `macos
 - Check the **Build missing bottles** step for the first failing recipe or dependency. A run may publish an incomplete set while individual formulae remain pending.
 - Check the **Publish completed assets** step and the [latest release](https://github.com/danacr/intel-brew/releases/latest) to confirm publication. The workflow uploads to a draft before promoting the completed release. A covered dependency graph can produce a successful run without a new release.
 
+The job sets the runner image’s `/usr/local` contents aside and starts with a fresh Homebrew checkout at the same Intel prefix. It verifies that the starting inventory and tap list are empty, and uses a job-specific cache and configuration. The job uses macOS and the runner’s Xcode tools to build the requested formulae and their dependencies. [GitHub-hosted runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)
+
 The runner accepts official `tahoe` and `all` bottles that fit the Intel Cellar. It builds missing formulae with their build dependencies and publishes custom bottles, matching source archives, and `manifest.json`. A release tag has the form `bottles-<run-id>-<attempt>`.
 
 ## Troubleshooting
@@ -22,6 +24,6 @@ The runner accepts official `tahoe` and `all` bottles that fit the Intel Cellar.
 | The job is skipped | Check repository visibility and the branch. A private repository pauses the hosted build. |
 | A formula is waiting for a dependency | Search the build log for the first error in the dependency chain. Other formulae can still publish. |
 | An upgrade reports no matching GitHub bottle | Check the latest release manifest for the formula. A new Homebrew revision, recipe, or runtime dependency can make a previous bottle stale. |
-| Publication fails with `gh: command not found` | Check **Preserve the runner’s GitHub CLI**. The workflow copies the preinstalled executable to `RUNNER_TEMP` because building the `gh` formula can remove the original. |
-| Homebrew tries to fetch the Azure CLI cask | Check the run’s commit. The workflow removes the runner’s preinstalled Azure CLI before `brew update` can migrate it from a formula to a cask. The runner may still list its preconfigured `azure/bicep` tap. |
+| The build appears to use a runner package or tap | Check **Prepare clean Intel Homebrew** for the empty-inventory verification. |
+| Publication fails with `gh: command not found` | Check **Preserve the runner’s GitHub CLI**. The workflow copies the preinstalled executable to `RUNNER_TEMP` for the publishing step. |
 | A download fails checksum verification | Check the run and matching release assets before retrying. The installer aborts before invoking Homebrew for the pending install plan. |

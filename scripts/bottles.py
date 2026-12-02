@@ -21,6 +21,7 @@ ROOT = Path(__file__).resolve().parents[1]
 TAG = "tahoe"
 CELLAR = "/usr/local/Cellar"
 SCHEMA = 1
+BUILD_ENVIRONMENT = "clean-intel-homebrew"
 ENV = {
     **os.environ,
     "HOMEBREW_NO_AUTO_UPDATE": "1",
@@ -58,15 +59,6 @@ def check_platform():
         raise ValueError("This project requires Intel macOS Tahoe")
     if brew("--cellar", capture=True).strip() != CELLAR:
         raise ValueError(f"This project requires the default Homebrew Cellar at {CELLAR}")
-
-
-def prepare_runner():
-    # The hosted image includes Azure CLI. A Homebrew update can migrate its
-    # preinstalled formula to a cask and fetch dependencies unrelated to the build.
-    for kind in ("formula", "cask"):
-        installed = brew("list", f"--{kind}", capture=True).splitlines()
-        if "azure-cli" in installed:
-            brew("uninstall", f"--{kind}", "--force", "--ignore-dependencies", "azure-cli")
 
 
 def official_bottle(info):
@@ -242,7 +234,7 @@ def make_bottle(name, item, assets):
 
 def build(plan, base, release, assets):
     previous = latest_manifest(base)
-    if previous:
+    if previous and previous.get("build_environment") == BUILD_ENVIRONMENT:
         previous_entries = previous["entries"]
         if set(previous_entries) == set(plan) and all(
             previous_entries[name].get("id") == item["id"]
@@ -291,7 +283,13 @@ def build(plan, base, release, assets):
     if not any(item["kind"] != "unavailable" for item in entries.values()):
         raise ValueError("No formula could be bottled or installed from Homebrew")
 
-    manifest = {"schema": SCHEMA, "platform": TAG, "release": release, "entries": entries}
+    manifest = {
+        "schema": SCHEMA,
+        "platform": TAG,
+        "release": release,
+        "build_environment": BUILD_ENVIRONMENT,
+        "entries": entries,
+    }
     (assets / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
 
 
@@ -390,7 +388,6 @@ def main():
             if (os.environ.get("GITHUB_ACTIONS") != "true" or os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted"
                     or not re.fullmatch(r"bottles-[0-9]+-[0-9]+", args.release)):
                 raise ValueError("Build mode requires the standard GitHub-hosted macOS workflow")
-            prepare_runner()
         brew("update")
         plan = make_plan(roots, for_build=args.mode == "build")
         if args.mode == "install":
