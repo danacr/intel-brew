@@ -221,6 +221,10 @@ def build(plan, base, release, assets):
             print("The latest release already covers this dependency graph.")
             return
 
+    if any(not item["official"] and not item["disabled"] for item in plan.values()):
+        # brew bottle requires the core tap on disk, even when installs use the API.
+        brew("tap", "--force", "homebrew/core")
+
     assets.mkdir()
     entries = {}
     for name, item in plan.items():
