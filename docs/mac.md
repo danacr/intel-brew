@@ -33,6 +33,5 @@ Keep MacPorts available until you have tested its replacements. Put `/usr/local/
 - Use `docker-compose` for the MacPorts `docker-compose-plugin` package and `pkgconf` for `pkgconfig`.
 - Homebrew’s `lua` tracks current Lua. Keep the MacPorts copy for projects pinned to Lua 5.3.
 - Homebrew marks the seeded `speedtest-cli` formula deprecated.
-- For Azure CLI, install the cask’s Python dependency first. The original seed includes `python@3.14`. With that dependency installed, use `brew install --cask --skip-cask-deps azure-cli` and `brew upgrade --cask --skip-cask-deps azure-cli`. [Azure CLI cask](https://formulae.brew.sh/cask/azure-cli)
 - For Terraform, use `brew install hashicorp/tap/terraform` for HashiCorp’s current packaged release. Keep the MacPorts copy if your projects require Terraform 1.16. [HashiCorp installation](https://developer.hashicorp.com/terraform/install)
 - For Nmap, the original migration seed left it with MacPorts or the upstream macOS installer. [Nmap downloads](https://nmap.org/download.html)
