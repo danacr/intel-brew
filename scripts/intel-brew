@@ -110,11 +110,16 @@ def queue_build(api, branch):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("update", "upgrade", "install", "uninstall", "autoremove", "sync"))
+    parser = argparse.ArgumentParser(prog="ibrew", description=__doc__)
+    parser.add_argument("command", choices=("upgrade", "install", "remove"))
     parser.add_argument("args", nargs=argparse.REMAINDER, metavar="formula")
     options = parser.parse_args()
     command, args = options.command, options.args
+    if args in (["-h"], ["--help"]):
+        parser.print_help()
+        return 0
+    if command != "upgrade" and not args:
+        parser.error(f"{command} requires a formula name")
     repo = os.environ.get("INTEL_BREW_REPO", DEFAULT_REPO)
 
     try:
@@ -122,18 +127,14 @@ def main():
         if not shutil.which("brew"):
             raise ValueError("Homebrew is unavailable on PATH. Install it in /usr/local and add its bin directory.")
         bottles.check_platform()
-        if command in ("update", "sync") and args:
-            parser.error(f"{command} takes no arguments")
-        if command in ("update", "upgrade"):
+        token = github_token()
+        if command == "upgrade":
             bottles.brew("update")
-
-        if command in ("install", "uninstall", "autoremove"):
-            token = github_token()
+        else:
             local_env = {**os.environ, "HOMEBREW_NO_INSTALL_UPGRADE": "1",
                          "HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK": "1"}
-            bottles.brew(command, *args, env=local_env)
-        else:
-            token = github_token()
+            brew_command = "uninstall" if command == "remove" else "install"
+            bottles.brew(brew_command, *args, env=local_env)
 
         installed = inventory()
 
@@ -141,14 +142,13 @@ def main():
             return github_api(repo, token, path, **kwargs)
 
         changed, repository = sync_inventory(api, installed)
-        branch = repository["default_branch"]
-        public = repository["visibility"] == "public"
-        if command in ("update", "upgrade") and not public:
-            print("The repository is private. Hosted builds are paused.", file=sys.stderr)
-        if command == "update" and public and installed and not changed:
-            queue_build(api, branch)
         if command != "upgrade":
             return 0
+
+        branch = repository["default_branch"]
+        public = repository["visibility"] == "public"
+        if not public:
+            print("The repository is private. Hosted builds are paused.", file=sys.stderr)
 
         selected = args or installed
         unknown = [name for name in selected if name not in installed]
@@ -166,7 +166,7 @@ def main():
             queue_build(api, branch)
         return result
     except (OSError, ValueError, subprocess.CalledProcessError) as exc:
-        print(f"intel-brew: {exc}", file=sys.stderr)
+        print(f"ibrew: {exc}", file=sys.stderr)
         return 1
 
 
