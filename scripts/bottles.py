@@ -220,6 +220,8 @@ def make_bottle(name, item, assets):
         # even when this workflow already installed every prerequisite.
         brew("install", "--formula", "--build-bottle", "--no-ask", name)
         recipe = Path(CELLAR) / name / item["version"] / ".brew" / f"{name}.rb"
+        if not recipe.is_file():
+            raise ValueError(f"{name}: build did not install the planned version {item['version']}")
         brew("bottle", "--no-rebuild", name, cwd=work)
         bottles = list(work.glob("*.bottle.tar.gz"))
         if len(bottles) != 1:
@@ -261,8 +263,6 @@ def build(roots, plan, base, release, assets):
 
     if any(not item["official"] and not item["disabled"] for item in plan.values()):
         prepare_bottling()
-        # brew bottle requires the core tap on disk, even when installs use the API.
-        brew("tap", "--force", "homebrew/core")
 
     assets.mkdir()
     entries = {}
@@ -409,6 +409,10 @@ def main():
             if (os.environ.get("GITHUB_ACTIONS") != "true" or os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted"
                     or not re.fullmatch(r"bottles-[0-9]+-[0-9]+", args.release)):
                 raise ValueError("Build mode requires the standard GitHub-hosted macOS workflow")
+            # Fetches use a per-formula download cache. Read recipes from one
+            # Git checkout so those caches cannot load newer API metadata.
+            ENV["HOMEBREW_NO_INSTALL_FROM_API"] = "1"
+            brew("tap", "--force", "homebrew/core")
         brew("update")
         plan = make_plan(roots, for_build=args.mode == "build")
         if args.mode == "install":
