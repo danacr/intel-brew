@@ -3,6 +3,7 @@
 
 import argparse
 import hashlib
+import http.client
 import json
 import os
 from pathlib import Path
@@ -152,7 +153,7 @@ def release_base(repo):
     return f"https://github.com/{repo}/releases"
 
 
-def download(url, path=None):
+def download_once(url, path):
     with urllib.request.urlopen(url, timeout=90) as response:
         if path is None:
             return json.load(response)
@@ -162,6 +163,20 @@ def download(url, path=None):
                 if not chunk:
                     break
                 output.write(chunk)
+
+
+def download(url, path=None):
+    for delay in (3, 10):
+        try:
+            return download_once(url, path)
+        except urllib.error.HTTPError as exc:
+            if exc.code not in (408, 429, 500, 502, 503, 504):
+                raise
+        except (urllib.error.URLError, TimeoutError, ConnectionError, http.client.IncompleteRead):
+            pass
+        print(f"GitHub download interrupted. Retrying in {delay} seconds.", file=sys.stderr)
+        time.sleep(delay)
+    return download_once(url, path)
 
 
 def latest_manifest(base):
@@ -193,6 +208,40 @@ def asset_name(filename):
         return filename
     token = hashlib.sha256(filename.encode()).hexdigest()[:12]
     return f"{token}-{safe}"
+
+
+def matching_bottle(name, item, manifest):
+    if manifest is None:
+        return None
+    entry = manifest["entries"].get(name, {})
+    stem = f"{name}--{item['version']}"
+    filenames = (f"{stem}.{TAG}.bottle.tar.gz", f"{stem}.all.bottle.tar.gz")
+    if (entry.get("kind") == "custom" and entry.get("id") == item["id"]
+            and entry.get("file") in filenames
+            and re.fullmatch(r"[0-9a-f]{64}", entry.get("sha256", ""))):
+        return entry
+    return None
+
+
+def reuse_bottle(name, item, entry, base, release, assets):
+    source_name = asset_name(f"{name}--{item['version']}.sources.tar.gz")
+    if entry.get("source") != source_name:
+        raise ValueError("Matching source archive is missing from the previous release")
+    with tempfile.TemporaryDirectory(prefix="intel-brew-reuse-") as directory:
+        bottle = Path(directory) / entry["file"]
+        source = Path(directory) / source_name
+        download(f"{base}/download/{release}/{asset_name(bottle.name)}", bottle)
+        if sha256(bottle) != entry["sha256"]:
+            raise ValueError(f"Checksum mismatch for {bottle.name}")
+        download(f"{base}/download/{release}/{source_name}", source)
+        source_digest = sha256(source)
+        if entry.get("source_sha256", source_digest) != source_digest:
+            raise ValueError(f"Checksum mismatch for {source.name}")
+        brew("install", "--formula", "--force-bottle", "--ignore-dependencies", "--no-ask", str(bottle))
+        shutil.move(bottle, assets / asset_name(bottle.name))
+        shutil.move(source, assets / source_name)
+    print(f"{name}: reused the verified bottle from {release}", flush=True)
+    return {**entry, "source_sha256": source_digest}
 
 
 def prepare_bottling():
@@ -244,14 +293,24 @@ def make_bottle(name, item, assets):
             if path.stat().st_size >= 2 * 1024**3:
                 raise ValueError(f"{path.name} exceeds the GitHub Release asset size limit")
         digest = sha256(bottle)
+        source_digest = sha256(source)
         shutil.move(bottle, assets / asset_name(bottle.name))
         shutil.move(source, assets / asset_name(source.name))
-        return {"file": bottle.name, "sha256": digest, "source": asset_name(source.name)}
+        return {
+            "file": bottle.name, "sha256": digest,
+            "source": asset_name(source.name), "source_sha256": source_digest,
+        }
 
 
 def build(roots, plan, base, release, assets):
-    previous = latest_manifest(base)
-    if previous and previous.get("build_environment") == BUILD_ENVIRONMENT:
+    try:
+        previous = latest_manifest(base)
+    except (urllib.error.URLError, TimeoutError, ConnectionError, http.client.HTTPException) as error:
+        print(f"Could not read the previous release. Building from scratch: {error}", file=sys.stderr)
+        previous = None
+    if previous and previous.get("build_environment") != BUILD_ENVIRONMENT:
+        previous = None
+    if previous:
         previous_entries = previous["entries"]
         if set(previous_entries) == set(plan) and all(
             previous_entries[name].get("id") == item["id"]
@@ -261,12 +320,32 @@ def build(roots, plan, base, release, assets):
             print("The latest release already covers this dependency graph.")
             return 0
 
-    if any(not item["official"] and not item["disabled"] for item in plan.values()):
-        prepare_bottling()
-
     assets.mkdir()
     entries = {}
     visiting = set()
+    tooling_checked = False
+    tooling_error = None
+
+    def custom_bottle(name, item):
+        nonlocal tooling_checked, tooling_error
+        existing = matching_bottle(name, item, previous)
+        if existing:
+            try:
+                return reuse_bottle(name, item, existing, base, previous["release"], assets)
+            except (OSError, ValueError, subprocess.CalledProcessError, http.client.HTTPException) as error:
+                print(f"{name}: could not reuse previous bottle, rebuilding: {error}", file=sys.stderr)
+        missing = next((dep for dep in item["build_deps"] if not build_entry(dep)), None)
+        if missing:
+            raise ValueError(f"waiting for build dependency {missing}")
+        if not tooling_checked:
+            tooling_checked = True
+            try:
+                prepare_bottling()
+            except subprocess.CalledProcessError as error:
+                tooling_error = error
+        if tooling_error:
+            raise ValueError("Homebrew bottle tooling setup failed") from tooling_error
+        return make_bottle(name, item, assets)
 
     def build_entry(name):
         if name in entries:
@@ -279,15 +358,16 @@ def build(roots, plan, base, release, assets):
         result = {"id": item["id"], "kind": "unavailable"}
         if item["disabled"]:
             print(f"{name}: disabled by Homebrew", file=sys.stderr)
-        elif not all(build_entry(dep) for dep in item["build_deps"]):
-            print(f"{name}: waiting for a dependency", file=sys.stderr)
         else:
             try:
+                missing = next((dep for dep in item["deps"] if not build_entry(dep)), None)
+                if missing:
+                    raise ValueError(f"waiting for runtime dependency {missing}")
                 if item["official"]:
                     brew("install", "--formula", "--force-bottle", "--ignore-dependencies", "--no-ask", name)
                     result["kind"] = "official"
                 else:
-                    result.update(make_bottle(name, item, assets), kind="custom")
+                    result.update(custom_bottle(name, item), kind="custom")
             except (OSError, ValueError, subprocess.CalledProcessError) as error:
                 print(f"{name}: {error}", file=sys.stderr)
         visiting.remove(name)
@@ -337,12 +417,8 @@ def install(roots, plan, base, *, allow_custom=True):
         elif not published:
             errors[name] = "no bottle release yet"
         else:
-            bottle = published["entries"].get(name, {})
-            stem = f"{name}--{item['version']}"
-            expected_files = {f"{stem}.{tag}.bottle.tar.gz" for tag in (TAG, "all")}
-            if (bottle.get("kind") != "custom" or bottle.get("id") != item["id"]
-                    or bottle.get("file") not in expected_files
-                    or not re.fullmatch(r"[0-9a-f]{64}", bottle.get("sha256", ""))):
+            bottle = matching_bottle(name, item, published)
+            if bottle is None:
                 errors[name] = "waiting for a GitHub bottle matching current Homebrew metadata"
             else:
                 targets[name] = bottle
@@ -418,7 +494,7 @@ def main():
         if args.mode == "install":
             return install(roots, plan, base)
         return build(roots, plan, base, args.release, args.assets.resolve())
-    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+    except (OSError, ValueError, subprocess.CalledProcessError, http.client.HTTPException) as error:
         print(f"intel-brew: {error}", file=sys.stderr)
         return 1
 

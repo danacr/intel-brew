@@ -19,6 +19,8 @@ The runner accepts official `tahoe` and `all` bottles that fit the Intel Cellar.
 
 The runner updates a Homebrew Core Git checkout before planning. Planning, source fetching, and bottling then use that same checkout, including when a source download uses a separate cache. Before compiling, the runner installs Homebrew’s bottle tooling and retries transient setup failures. It installs declared build and download dependencies first, then lets Homebrew put those tools on the build path.
 
+The runner reuses bottles and their matching source archives from the previous release when the formula recipe and runtime dependency identities match. It checks each reused bottle’s SHA-256 and rebuilds from source if reuse fails. Temporary GitHub download failures are retried.
+
 ## Troubleshooting
 
 | Symptom | What to check |
